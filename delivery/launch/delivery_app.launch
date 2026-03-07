@@ -1,0 +1,11 @@
+<launch>
+   <arg name="websocket_uri" default="ws://localhost:3000"/>
+   
+   <node name="ros_websocket_client" pkg="delivery" type="ros_websocket_client.py" output="screen">
+       <param name="websocket_uri" value="$(arg websocket_uri)"/>
+   </node>
+   
+   <node name="robot_server" pkg="delivery" type="nodejs_runner.sh" output="screen">
+       <param name="websocket_uri" value="$(arg websocket_uri)"/>
+   </node>
+</launch>

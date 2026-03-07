@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>로봇 인터페이스</title>
+
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      font-family: 'Pretendard', sans-serif;
+    }
+
+    body {
+      background-color: #f0f0f0;
+      height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .container {
+      background: white;
+      padding: 2rem;
+      border-radius: 15px;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+      width: 90%;
+      max-width: 500px;
+      text-align: center;
+    }
+
+    .status-display {
+      margin-bottom: 2rem;
+      padding: 1rem;
+      background: #f8f9fa;
+      border-radius: 10px;
+      font-size: 1.2rem;
+    }
+
+    .auth-input {
+      width: 100%;
+      padding: 1rem;
+      margin-bottom: 1rem;
+      font-size: 1.2rem;
+      border: 2px solid #ddd;
+      border-radius: 8px;
+      text-align: center;
+      letter-spacing: 0.5em;
+    }
+
+    /* disabled 스타일은 유지하지만, JS에서 disabled 속성을 제어하지 않아 입력은 항상 가능합니다. */
+    .auth-input:disabled {
+      background-color: #f5f5f5;
+      color: #666;
+    }
+
+    .buttons {
+      display: grid;
+      gap: 1rem;
+    }
+
+    .button {
+      padding: 1rem;
+      font-size: 1.2rem;
+      border: none;
+      border-radius: 8px;
+      background: #4a90e2;
+      color: white;
+      cursor: pointer;
+    }
+
+    .button:disabled {
+      background: #ccc;
+      cursor: not-allowed;
+    }
+
+    .lid-status {
+      margin-top: 1rem;
+      font-size: 1.1rem;
+      color: #666;
+    }
+
+    .error-message {
+      color: #dc3545;
+      margin-top: 0.5rem;
+      font-size: 0.9rem;
+    }
+
+    .success-message {
+      color: #28a745;
+      margin-top: 0.5rem;
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <div class="status-display" id="statusDisplay">
+      인증번호를 입력하세요
+    </div>
+
+    <input
+      type="text"
+      class="auth-input"
+      id="authInput"
+      placeholder="000000"
+      maxlength="6"
+    >
+
+    <div class="buttons">
+      <button class="button" id="authButton">인증하기</button>
+      <button class="button" id="completeButton" disabled>완료</button>
+    </div>
+
+    <div class="lid-status" id="lidStatus"></div>
+    <div id="errorMessage" class="error-message"></div>
+    <div id="successMessage" class="success-message"></div>
+  </div>
+
+  <script>
+    let ws;
+    // isWaitingForAuth 및 새로고침 관련 로직 모두 제거됨
+
+    const statusDisplay = document.getElementById('statusDisplay');
+    const authInput = document.getElementById('authInput');
+    const authButton = document.getElementById('authButton');
+    const completeButton = document.getElementById('completeButton');
+    const lidStatus = document.getElementById('lidStatus');
+    const errorMessage = document.getElementById('errorMessage');
+    const successMessage = document.getElementById('successMessage');
+
+    function connectWebSocket() {
+      // ✅ 웹소켓 연결
+      ws = new WebSocket('ws://localhost:3000');
+
+      ws.onopen = () => {
+        console.log('Connected');
+        updateStatus('연결됨');
+      };
+
+      ws.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        console.log('Received:', data);
+        handleServerMessage(data);
+      };
+
+      ws.onclose = () => {
+        updateStatus('연결 끊김');
+        // 연결이 끊기면 3초 후 재접속 시도
+        setTimeout(connectWebSocket, 3000);
+      };
+
+      ws.onerror = () => {
+        updateStatus('연결 오류');
+      };
+    }
+
+    function handleServerMessage(data) {
+      clearMessages();
+
+      switch (data.type) {
+        case 'robot_update':
+        case 'initial_state':
+          // 로봇 상태가 변경될 때마다 UI 갱신 (새로고침 없이)
+          updateInterface(data);
+          if (data.status === 'available' && !data.activeDelivery) {
+            resetInterface(data);
+          }
+          break;
+
+        case 'auth_response':
+          handleAuthResponse(data);
+          break;
+
+        case 'reset_auth':
+          // 인증 리셋 시 UI 갱신 (새로고침 없이)
+          resetInterface(data);
+          break;
+      }
+    }
+
+    function updateInterface(data) {
+      let statusText = '';
+      let completeEnabled = false;
+      let authEnabled = false;
+
+      // 인터페이스 상태 업데이트 로직
+      if (data.state === 'waiting_unload' && data.authSuccess) {
+        statusText = '물품을 수거 후 완료 버튼을 눌러주세요';
+        completeEnabled = true;
+      } else {
+        switch (data.state) {
+          case 'moving':
+            statusText = '이동 중';
+            break;
+
+          case 'waiting_load':
+            statusText = '물품을 넣고 완료 버튼을 눌러주세요';
+            completeEnabled = true;
+            break;
+
+          case 'waiting_unload':
+            statusText = '인증번호를 입력하고 기다리세요';
+            authEnabled = true;
+            break;
+
+          default:
+            statusText = '대기 중';
+        }
+      }
+
+      statusDisplay.textContent = statusText;
+      completeButton.disabled = !completeEnabled;
+      // authInput.disabled 제어 로직 제거 유지
+      authButton.disabled = !authEnabled;
+      lidStatus.textContent = data.lidOpen
+        ? '뚜껑이 열려있습니다'
+        : '뚜껑이 닫혀있습니다';
+    }
+
+    function handleAuthResponse(data) {
+      if (data.success) {
+        showSuccess(data.message || '인증이 완료되었습니다');
+        authInput.value = '';
+        authButton.disabled = true;
+
+        // 인증 성공 후 상태 업데이트를 통해 UI 갱신
+        updateInterface({
+          state: 'waiting_unload',
+          authSuccess: true,
+          lidOpen: false
+        });
+      } else {
+        showError(data.message || '인증에 실패했습니다');
+        authInput.value = '';
+      }
+    }
+
+    function resetInterface(data) {
+      authInput.value = '';
+      authButton.disabled = false;
+      clearMessages();
+      // 리셋 후 상태 업데이트를 통해 UI 갱신
+      updateInterface(data);
+    }
+
+    function clearMessages() {
+      errorMessage.textContent = '';
+      successMessage.textContent = '';
+    }
+
+    function showError(msg) {
+      errorMessage.textContent = msg;
+    }
+
+    function showSuccess(msg) {
+      successMessage.textContent = msg;
+    }
+
+    function updateStatus(text) {
+      statusDisplay.textContent = text;
+    }
+
+    // ✅ 인증번호 입력 필터링
+    authInput.addEventListener('input', () => {
+      authInput.value = authInput.value.replace(/[^0-9]/g, '');
+    });
+
+    // ✅ 인증 버튼 클릭
+    authButton.addEventListener('click', () => {
+      const code = authInput.value.trim();
+      if (!code) return;
+
+      ws.send(JSON.stringify({
+        action: 'authenticate',
+        code
+      }));
+    });
+
+    // ✅ 완료 버튼 클릭 (핵심)
+    completeButton.addEventListener('click', () => {
+      const message = {
+        action: statusDisplay.textContent.includes('물품을 넣고')
+          ? 'loading_complete'
+          : 'unloading_complete'
+      };
+
+      console.log('📤 sending:', message);
+      ws.send(JSON.stringify(message));
+      completeButton.disabled = true;
+    });
+
+    document.addEventListener('DOMContentLoaded', connectWebSocket);
+  </script>
+</body>
+</html>

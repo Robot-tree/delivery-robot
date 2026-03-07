@@ -1,0 +1,3 @@
+<launch>
+    <node pkg='delivery_vision' type='delivery_detectnet.py' name='delivery_detectnet' output='screen'/>
+</launch>

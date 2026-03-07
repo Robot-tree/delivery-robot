@@ -1,0 +1,4 @@
+BACKGROUND
+stop
+crosswalk
+human
