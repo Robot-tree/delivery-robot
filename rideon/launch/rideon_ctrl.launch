@@ -1,4 +1,0 @@
-<launch>
-  <!--include file="$(find turtlebot3_bringup)/launch/turtlebot3_robot.launch"/-->
-  <node pkg='rideon' type='rideon_ctrl.py' name='rideon_ctrl_node' output='screen'/>
-</launch>
